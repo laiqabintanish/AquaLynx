@@ -22,6 +22,13 @@ def main():
     for buoy_id, zone, lat, lon in BUOYS:
         turbidity = round(random.uniform(1.0, 12.0), 2)
         plume_alert = turbidity > 8.0
+        if plume_alert:
+            health_status = "Critical"
+        elif turbidity > 5.0:
+            health_status = "Warning"
+        else:
+            health_status = "Optimal"
+
         rows.append({
             "buoy_id": buoy_id,
             "zone_name": zone,
@@ -31,7 +38,7 @@ def main():
             "ph_level": round(random.uniform(7.8, 8.3), 2),
             "temp_c": round(random.uniform(22.0, 31.0), 2),
             "turbidity_ntu": turbidity,
-            "health_status": "Alert" if plume_alert else "Healthy",
+            "health_status": health_status,
             "plume_alert": plume_alert,
             "recorded_at": now,
         })
