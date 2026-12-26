@@ -31,7 +31,7 @@ def main():
             "ph_level": round(random.uniform(7.8, 8.3), 2),
             "temp_c": round(random.uniform(22.0, 31.0), 2),
             "turbidity_ntu": turbidity,
-            "health_status": "alert" if plume_alert else "normal",
+            "health_status": "Alert" if plume_alert else "Healthy",
             "plume_alert": plume_alert,
             "recorded_at": now,
         })
