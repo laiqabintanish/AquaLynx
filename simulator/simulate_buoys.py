@@ -1,34 +1,55 @@
 import json
 import os
+import random
 import urllib.request
 from datetime import datetime, timezone
 
 SUPABASE_URL = os.environ["SUPABASE_URL"].rstrip("/")
-SUPABASE_SECRET_KEY = os.environ["SUPABASE_SECRET_KEY"]
+SUPABASE_KEY = os.environ["SUPABASE_SECRET_KEY"]
 
 BUOYS = [
-    {"buoy_id": "AQ-01", "zone": "Doha Corniche", "salinity": 39.2, "ph": 8.1, "temp_c": 26.4, "turbidity": 1.8, "plume_alert": False},
-    {"buoy_id": "AQ-02", "zone": "The Pearl-Qatar", "salinity": 39.6, "ph": 8.0, "temp_c": 26.9, "turbidity": 2.4, "plume_alert": False},
-    {"buoy_id": "AQ-03", "zone": "West Bay Lagoon", "salinity": 40.1, "ph": 7.9, "temp_c": 27.2, "turbidity": 4.9, "plume_alert": True},
+    ("AQ-01", "Zone A", 25.35, 51.55),
+    ("AQ-02", "Zone B", 25.40, 51.60),
+    ("AQ-03", "Zone C", 25.45, 51.65),
 ]
 
 def main():
     now = datetime.now(timezone.utc).isoformat()
-    payload = [{**b, "recorded_at": now} for b in BUOYS]
+    rows = []
 
+    for buoy_id, zone, lat, lon in BUOYS:
+        turbidity = round(random.uniform(1.0, 12.0), 2)
+        plume_alert = turbidity > 8.0
+        rows.append({
+            "buoy_id": buoy_id,                  # TODO: remove or rename if your top columns differ
+            "zone_name": zone,                 # TODO: remove or rename if your top columns differ
+            "latitude": lat,                   # TODO: remove or rename if your top columns differ
+            "longitude": lon,
+            "salinity_ppt": round(random.uniform(35.0, 40.0), 2),
+            "ph_level": round(random.uniform(7.8, 8.3), 2),
+            "temp_c": round(random.uniform(22.0, 31.0), 2),
+            "turbidity_ntu": turbidity,
+            "health_status": "alert" if plume_alert else "normal",
+            "plume_alert": plume_alert,
+            "recorded_at": now,
+        })
+
+    url = f"{SUPABASE_URL}/rest/v1/buoy_readings"
+    data = json.dumps(rows).encode("utf-8")
     req = urllib.request.Request(
-        f"{SUPABASE_URL}/rest/v1/buoy_readings",
-        data=json.dumps(payload).encode("utf-8"),
+        url,
+        data=data,
         method="POST",
         headers={
-            "apikey": SUPABASE_SECRET_KEY,
-            "Authorization": f"Bearer {SUPABASE_SECRET_KEY}",
+            "apikey": SUPABASE_KEY,
+            "Authorization": f"Bearer {SUPABASE_KEY}",
             "Content-Type": "application/json",
             "Prefer": "return=minimal",
         },
     )
+
     with urllib.request.urlopen(req, timeout=20) as resp:
-        print(f"Inserted {len(payload)} rows. Status: {resp.status}")
+        print("Inserted rows:", resp.status)
 
 if __name__ == "__main__":
     main()
