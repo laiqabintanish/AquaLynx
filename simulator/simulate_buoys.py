@@ -1,6 +1,7 @@
 import json
 import os
 import random
+import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 
@@ -13,6 +14,7 @@ BUOYS = [
     ("AQ-03", "Zone C", 25.45, 51.65),
 ]
 
+
 def main():
     now = datetime.now(timezone.utc).isoformat()
     rows = []
@@ -21,9 +23,9 @@ def main():
         turbidity = round(random.uniform(1.0, 12.0), 2)
         plume_alert = turbidity > 8.0
         rows.append({
-            "buoy_id": buoy_id,                  # TODO: remove or rename if your top columns differ
-            "zone_name": zone,                 # TODO: remove or rename if your top columns differ
-            "latitude": lat,                   # TODO: remove or rename if your top columns differ
+            "buoy_id": buoy_id,
+            "zone_name": zone,
+            "latitude": lat,
             "longitude": lon,
             "salinity_ppt": round(random.uniform(35.0, 40.0), 2),
             "ph_level": round(random.uniform(7.8, 8.3), 2),
@@ -48,8 +50,13 @@ def main():
         },
     )
 
-    with urllib.request.urlopen(req, timeout=20) as resp:
-        print("Inserted rows:", resp.status)
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            print("Inserted rows:", resp.status)
+    except urllib.error.HTTPError as e:
+        print("SUPABASE ERROR:", e.code, e.read().decode("utf-8", errors="replace"))
+        raise
+
 
 if __name__ == "__main__":
     main()
