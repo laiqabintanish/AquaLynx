@@ -4,6 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>AquaLynx Telemetry</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <style>
     body { font-family: system-ui, -apple-system, sans-serif; background: #0b1020; color: #f3f4f6; margin: 0; padding: 24px; }
     .container { max-width: 960px; margin: 0 auto; }
@@ -15,12 +16,16 @@
     button:disabled { opacity: 0.6; cursor: not-allowed; }
     .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
     .card { background: #141c33; border: 1px solid #26335c; border-radius: 14px; padding: 18px; }
+    .section-card { margin-top: 20px; }
+    .section-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
     .badge { display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; }
     .Optimal { background: #133b2c; color: #6ee7b7; }
     .Warning { background: #3d2f0c; color: #fcd34d; }
     .Critical { background: #47151d; color: #fda4af; }
     .meta { color: #9ca3af; font-size: 13px; margin-top: 8px; }
     .error { color: #fda4af; background: #47151d; padding: 12px 16px; border-radius: 10px; border: 1px solid #881337; }
+    #zoneMap { height: 280px; border-radius: 10px; overflow: hidden; }
+    .disclaimer { margin-top: 18px; font-size: 12px; color: #9ca3af; }
   </style>
 </head>
 <body>
@@ -32,12 +37,126 @@
       </div>
       <button id="refreshBtn" onclick="load()">Refresh</button>
     </div>
+
     <div id="grid" class="grid">Loading...</div>
+
+    <div class="card section-card">
+      <div class="section-header">
+        <strong>Turbidity Trend (NTU)</strong>
+        <span class="meta" style="margin:0;">Last 48 hours</span>
+      </div>
+      <canvas id="turbidityChart" height="110"></canvas>
+    </div>
+
+    <div class="card section-card">
+      <div class="section-header">
+        <strong>Buoy Zone Map</strong>
+        <span class="meta" style="margin:0;">Simulated coordinates</span>
+      </div>
+      <div id="zoneMap"></div>
+    </div>
+
+    <p class="disclaimer">
+      Simulated data notice: Telemetry is synthetically generated every 6 hours via GitHub Actions for demonstration purposes.
+    </p>
   </div>
 
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
     const SUPABASE_URL = "https://lstxlmbmjmceiyhwzxpy.supabase.co";
     const SUPABASE_ANON_KEY = "sb_publishable_ocpNXk7iwFLUUjIMbVx0MQ_k4yYLFlK";
+
+    const BUOY_COORDS = {
+      "AQ-01": [25.36, 51.62],
+      "AQ-02": [25.29, 51.68],
+      "AQ-03": [25.21, 51.61]
+    };
+
+    const STATUS_COLORS = {
+      Optimal: "#6ee7b7",
+      Warning: "#fcd34d",
+      Critical: "#fda4af"
+    };
+
+    let turbidityChart = null;
+    let map = null;
+    let markersLayer = null;
+
+    function initMap() {
+      if (map) return;
+      map = L.map("zoneMap").setView([25.29, 51.64], 10);
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        attribution: "&copy; OpenStreetMap contributors"
+      }).addTo(map);
+      markersLayer = L.layerGroup().addTo(map);
+    }
+
+    function renderMap(rows) {
+      initMap();
+      markersLayer.clearLayers();
+      rows.forEach(r => {
+        const coords = BUOY_COORDS[r.buoy_id];
+        if (!coords) return;
+        const color = STATUS_COLORS[r.health_status] || "#93c5fd";
+        L.circleMarker(coords, {
+          radius: 9,
+          color: "#0b1020",
+          weight: 2,
+          fillColor: color,
+          fillOpacity: 0.95
+        })
+          .bindPopup(`<strong>${r.buoy_id} · ${r.zone_name}</strong><br/>Status: ${r.health_status}<br/>Turbidity: ${r.turbidity_ntu} NTU`)
+          .addTo(markersLayer);
+      });
+    }
+
+    async function loadChart() {
+      const since = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
+      const url = `${SUPABASE_URL}/rest/v1/buoy_readings?select=buoy_id,turbidity_ntu,recorded_at&recorded_at=gte.${encodeURIComponent(since)}&order=recorded_at.asc`;
+
+      const res = await fetch(url, {
+        headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` }
+      });
+      if (!res.ok) return;
+      const rows = await res.json();
+      if (!Array.isArray(rows) || !rows.length) return;
+
+      const buoys = ["AQ-01", "AQ-02", "AQ-03"];
+      const colors = { "AQ-01": "#fcd34d", "AQ-02": "#6ee7b7", "AQ-03": "#93c5fd" };
+      const labels = [...new Set(rows.map(r => new Date(r.recorded_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })))];
+
+      const datasets = buoys.map(id => {
+        const byTime = new Map(
+          rows
+            .filter(r => r.buoy_id === id)
+            .map(r => [new Date(r.recorded_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }), r.turbidity_ntu])
+        );
+        return {
+          label: id,
+          data: labels.map(t => byTime.get(t) ?? null),
+          borderColor: colors[id],
+          backgroundColor: colors[id],
+          tension: 0.25,
+          spanGaps: true
+        };
+      });
+
+      const ctx = document.getElementById("turbidityChart").getContext("2d");
+      if (turbidityChart) turbidityChart.destroy();
+      turbidityChart = new Chart(ctx, {
+        type: "line",
+        data: { labels, datasets },
+        options: {
+          responsive: true,
+          plugins: { legend: { labels: { color: "#e5e7eb" } } },
+          scales: {
+            x: { ticks: { color: "#9ca3af" }, grid: { color: "#1f2937" } },
+            y: { ticks: { color: "#9ca3af" }, grid: { color: "#1f2937" } }
+          }
+        }
+      });
+    }
 
     async function load() {
       const btn = document.getElementById("refreshBtn");
@@ -74,6 +193,8 @@
         `).join("");
 
         status.textContent = `Last checked: ${new Date().toLocaleTimeString()} · ${rows.length} buoys active`;
+        renderMap(rows);
+        await loadChart();
       } catch (err) {
         grid.innerHTML = `<div class="error">Failed to load telemetry (${err.message}).</div>`;
         status.textContent = "Connection error";
