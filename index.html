@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AquaLynx Telemetry</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #0b1020; color: #f3f4f6; margin: 0; padding: 24px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+    .card { background: #141c33; border: 1px solid #26335c; border-radius: 14px; padding: 18px; }
+    .badge { display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+    .Optimal { background: #133b2c; color: #6ee7b7; }
+    .Warning { background: #3d2f0c; color: #fcd34d; }
+    .Critical { background: #47151d; color: #fda4af; }
+    .meta { color: #9ca3af; font-size: 13px; margin-top: 8px; }
+    h1 { margin: 0 0 18px; font-size: 24px; }
+  </style>
+</head>
+<body>
+  <h1>AquaLynx Live Buoy Status</h1>
+  <div id="grid" class="grid">Loading...</div>
+  <script>
+    const SUPABASE_URL = "https://YOUR_PROJECT_REF.supabase.co";
+    const SUPABASE_ANON_KEY = "YOUR_ANON_PUBLIC_KEY";
+
+    async function load() {
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/latest_buoy_readings?order=buoy_id.asc`, {
+        headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` }
+      });
+      const rows = await res.json();
+      const grid = document.getElementById("grid");
+      if (!Array.isArray(rows) || !rows.length) {
+        grid.textContent = "No readings found (check RLS policy or key).";
+        return;
+      }
+      grid.innerHTML = rows.map(r => `
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <strong>${r.buoy_id} · ${r.zone_name}</strong>
+            <span class="badge ${r.health_status}">${r.health_status}</span>
+          </div>
+          <div style="font-size:28px;font-weight:700;margin:12px 0 4px;">${r.turbidity_ntu} NTU</div>
+          <div>Plume Alert: <strong>${r.plume_alert ? "YES" : "No"}</strong></div>
+          <div class="meta">Temp ${r.temp_c}°C · pH ${r.ph_level} · Sal ${r.salinity_ppt} ppt</div>
+          <div class="meta">${new Date(r.recorded_at).toLocaleString()}</div>
+        </div>
+      `).join("");
+    }
+    load();
+  </script>
+</body>
+</html>
