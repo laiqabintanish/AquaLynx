@@ -5,47 +5,84 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>AquaLynx Telemetry</title>
   <style>
-    body { font-family: system-ui, sans-serif; background: #0b1020; color: #f3f4f6; margin: 0; padding: 24px; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+    body { font-family: system-ui, -apple-system, sans-serif; background: #0b1020; color: #f3f4f6; margin: 0; padding: 24px; }
+    .container { max-width: 960px; margin: 0 auto; }
+    .header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 20px; }
+    h1 { margin: 0; font-size: 24px; letter-spacing: -0.02em; }
+    .subtitle { color: #9ca3af; font-size: 13px; margin-top: 4px; }
+    button { background: #1e293b; color: #f8fafc; border: 1px solid #334155; border-radius: 8px; padding: 8px 14px; font-size: 13px; font-weight: 600; cursor: pointer; }
+    button:hover { background: #334155; }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
     .card { background: #141c33; border: 1px solid #26335c; border-radius: 14px; padding: 18px; }
     .badge { display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; }
     .Optimal { background: #133b2c; color: #6ee7b7; }
     .Warning { background: #3d2f0c; color: #fcd34d; }
     .Critical { background: #47151d; color: #fda4af; }
     .meta { color: #9ca3af; font-size: 13px; margin-top: 8px; }
-    h1 { margin: 0 0 18px; font-size: 24px; }
+    .error { color: #fda4af; background: #47151d; padding: 12px 16px; border-radius: 10px; border: 1px solid #881337; }
   </style>
 </head>
 <body>
-  <h1>AquaLynx Live Buoy Status</h1>
-  <div id="grid" class="grid">Loading...</div>
+  <div class="container">
+    <div class="header">
+      <div>
+        <h1>AquaLynx Live Buoy Status</h1>
+        <div id="status" class="subtitle">Loading latest telemetry...</div>
+      </div>
+      <button id="refreshBtn" onclick="load()">Refresh</button>
+    </div>
+    <div id="grid" class="grid">Loading...</div>
+  </div>
+
   <script>
-    const SUPABASE_URL = "https://lstxlmbmjmceiyhwzxpy.supabase.co/";
+    const SUPABASE_URL = "https://lstxlmbmjmceiyhwzxpy.supabase.co";
     const SUPABASE_ANON_KEY = "sb_publishable_ocpNXk7iwFLUUjIMbVx0MQ_k4yYLFlK";
 
     async function load() {
-      const res = await fetch(`${SUPABASE_URL}/rest/v1/latest_buoy_readings?order=buoy_id.asc`, {
-        headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` }
-      });
-      const rows = await res.json();
+      const btn = document.getElementById("refreshBtn");
+      const status = document.getElementById("status");
       const grid = document.getElementById("grid");
-      if (!Array.isArray(rows) || !rows.length) {
-        grid.textContent = "No readings found (check RLS policy or key).";
-        return;
-      }
-      grid.innerHTML = rows.map(r => `
-        <div class="card">
-          <div style="display:flex;justify-content:space-between;align-items:center;">
-            <strong>${r.buoy_id} · ${r.zone_name}</strong>
-            <span class="badge ${r.health_status}">${r.health_status}</span>
+
+      btn.disabled = true;
+      btn.textContent = "Refreshing...";
+
+      try {
+        const res = await fetch(`${SUPABASE_URL}/rest/v1/latest_buoy_readings?order=buoy_id.asc`, {
+          headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` }
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const rows = await res.json();
+
+        if (!Array.isArray(rows) || !rows.length) {
+          grid.textContent = "No readings found.";
+          status.textContent = "Connected, waiting for data.";
+          return;
+        }
+
+        grid.innerHTML = rows.map(r => `
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <strong>${r.buoy_id} · ${r.zone_name}</strong>
+              <span class="badge ${r.health_status}">${r.health_status}</span>
+            </div>
+            <div style="font-size:28px;font-weight:700;margin:12px 0 4px;">${r.turbidity_ntu} NTU</div>
+            <div>Plume Alert: <strong>${r.plume_alert ? "YES" : "No"}</strong></div>
+            <div class="meta">Temp ${r.temp_c}°C · pH ${r.ph_level} · Sal ${r.salinity_ppt} ppt</div>
+            <div class="meta">${new Date(r.recorded_at).toLocaleString()}</div>
           </div>
-          <div style="font-size:28px;font-weight:700;margin:12px 0 4px;">${r.turbidity_ntu} NTU</div>
-          <div>Plume Alert: <strong>${r.plume_alert ? "YES" : "No"}</strong></div>
-          <div class="meta">Temp ${r.temp_c}°C · pH ${r.ph_level} · Sal ${r.salinity_ppt} ppt</div>
-          <div class="meta">${new Date(r.recorded_at).toLocaleString()}</div>
-        </div>
-      `).join("");
+        `).join("");
+
+        status.textContent = `Last checked: ${new Date().toLocaleTimeString()} · ${rows.length} buoys active`;
+      } catch (err) {
+        grid.innerHTML = `<div class="error">Failed to load telemetry (${err.message}).</div>`;
+        status.textContent = "Connection error";
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Refresh";
+      }
     }
+
     load();
   </script>
 </body>
